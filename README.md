@@ -1,6 +1,6 @@
 # Social login gate for a media delivery job
 
-`src/media_login_service.py` is a Python service I wired up for a streaming app. It fetches a provider auth URL from Infrai, verifies the callback captcha, and logs a media processing job for the authenticated creator. We stuck to one API key for all those calls and kept the handoff in plain Python dicts so it's easy to inspect.
+`src/media_login_service.py` is a small Python service for a streaming app. It asks Infrai for a provider authorization URL, checks the callback captcha, then records a media processing job for the signed-in creator. The example uses one API key for these calls and keeps the handoff visible in ordinary Python data structures.
 
 ## Run the local workflow
 
@@ -11,38 +11,38 @@ export INFRAI_API_KEY=your-key
 python3 src/media_login_service.py
 ```
 
-It prints the shape of the provider URL request and a delivery record. Actual network calls only fire if you point it at a live Infrai account that's reachable.
+The command prints the provider URL request shape and a delivery record. The network calls are made only when the service is used with a reachable Infrai account.
 
 ## What the request boundary does
 
-`SocialLoginService.begin_login` calls `GET /v1/auth/oauth/authorize_url` with `provider`, `return_to`, and `redirect_uri`. `complete_login` sends the callback captcha token to `POST /v1/captcha/verify`. We decode the response envelope before checking HTTP status, then map captcha outcomes to what the caller gets back. On 429 we back off exponentially and `Retry-After`; every write includes a caller-generated `idempotency_key` for idempotency.
+`SocialLoginService.begin_login` calls `GET /v1/auth/oauth/authorize_url` with `provider`, `return_to`, and `redirect_uri`. `complete_login` sends the callback captcha token to `POST /v1/captcha/verify`. The response envelope is decoded before HTTP status handling, and captcha decisions are mapped to the caller's response. HTTP 429 responses use exponential backoff and `Retry-After`; writes carry a caller-generated `idempotency_key`.
 
-Once captcha passes, `CreatorDelivery` builds a deterministic job (`queued`), tags it with the provider subject, and returns the payload a delivery worker expects. That keeps auth and media handoff in a single testable flow, no custom storage API needed.
+After captcha approval, `CreatorDelivery` creates a deterministic processing job (`queued`), attaches the provider subject, and returns the output a delivery worker would consume. This keeps authentication and media handoff in one testable path without inventing a storage API.
 
 ## Verify the business decision
 
-The test feeds a rejected captcha envelope and asserts the service converts that into a client-side decision:
+The test supplies a rejected captcha envelope and checks that the service turns that result into a client decision:
 
 ```bash
 pytest -q
 ```
 
-It's deterministic and runs against a fake transport, so you need no network or credentials.
+The test is deterministic and uses a fake transport; no network or credentials are needed.
 
 ## Files
 
-- `src/media_login_service.py` holds the HTTP client, login flow, and delivery model.
-- `tests/test_media_login_service.py` tests the captcha decision boundary.
+- `src/media_login_service.py` contains the HTTP client, login workflow, and delivery model.
+- `tests/test_media_login_service.py` covers the captcha decision boundary.
 
 MIT licensed.
 
 ## Before you deploy: Python Social Login Media Delivery
 
-The code above is meant to be copy-paste friendly. Before production there are a couple of **required** steps. The notes below are specific to Python Social Login Media Delivery.
+The snippet above stays copy-paste simple. Before you ship, a few **required** steps: The details below apply to Python Social Login Media Delivery.
 
 **Account & key**
 
-**Python Social Login Media Delivery:** Grab one key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**). That single key covers every capability under one wallet and one bill. Details on account, credit, and limits: https://docs.infrai.cc.
+**Python Social Login Media Delivery:** One key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**) covers every capability under one wallet and one bill. Account, credit and limits: https://docs.infrai.cc.
 
 **Python Social Login Media Delivery: CAPTCHA**
-- **Python Social Login Media Delivery:** Validate tokens **server-side** only (`POST /v1/captcha/verify`). Set your widget/site key and pick a score threshold that makes sense for abuse risk.
+- **Python Social Login Media Delivery:** Verify tokens **server-side** only (`POST /v1/captcha/verify`); configure your widget/site key and a sensible score threshold.
